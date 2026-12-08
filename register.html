@@ -53,6 +53,9 @@ button[disabled]{opacity:.6}
   <label>اسم الفريق *</label>
   <select id="team"></select>
   <input id="teamNew" class="hidden" maxlength="60" placeholder="اكتب اسم الفريق الجديد" style="margin-top:8px">
+  <div id="teamHint" style="display:none;font-size:12.5px;line-height:1.7;color:#E7C568;background:rgba(201,162,39,.12);border:1px solid rgba(201,162,39,.45);border-radius:12px;padding:8px 10px;margin-top:8px">
+    مش قادرين نجيب قايمة الفرق دلوقتي — اختار «إضافة فريق جديد» واكتب اسم فريقك عادي.
+  </div>
 
   <div id="leaderBox">
     <label>ليدر الفريق *</label>
@@ -83,6 +86,24 @@ function opt(v, t){ var o=document.createElement("option"); o.value=v; o.textCon
 var teams = [];      /* [{age_stage, team, leader}] */
 var photoData = "";
 
+/* تحميل المراحل الحقيقية من إعداد المسابقة (لو متاحة) — وإلا نستخدم القايمة الثابتة */
+function loadStages(){
+  return fetch(SUPABASE_URL + "/rest/v1/mqs_sync?id=eq.config&select=payload", {headers:hdr()})
+    .then(function(r){ return r.ok ? r.json() : []; })
+    .then(function(a){
+      var p = (a && a[0] && a[0].payload) ? JSON.parse(a[0].payload) : null;
+      var list = ((p && p.stages) || []).map(function(s){ return s && s.name ? String(s.name).trim() : ""; })
+        .filter(function(n){ return n && n.indexOf("نهائي") < 0; });
+      if (!list.length) return;
+      var sel = $("stage"), cur = sel.value;
+      sel.innerHTML = "";
+      sel.appendChild(opt("", "— اختار المرحلة —"));
+      list.forEach(function(n){ sel.appendChild(opt(n)); });
+      if (cur) sel.value = cur;
+    })
+    .catch(function(){});
+}
+
 /* تحميل الفرق الموجودة من قبل */
 function loadTeams(){
   return fetch(SUPABASE_URL + "/rest/v1/rpc/mqs_teams", {method:"POST", headers:hdr(), body:"{}"})
@@ -90,7 +111,7 @@ function loadTeams(){
     .then(function(a){ teams = Array.isArray(a) ? a : []; })
     .catch(function(){ teams = []; });
 }
-var teamsReady = loadTeams();
+var teamsReady = Promise.all([loadStages(), loadTeams()]);
 
 function fillTeams(){
   var st = $("stage").value, box = $("teamBox"), sel = $("team");
@@ -99,6 +120,8 @@ function fillTeams(){
   box.className = "";
   var names = [];
   teams.forEach(function(t){ if (t.age_stage === st && t.team && names.indexOf(t.team) < 0) names.push(t.team); });
+  var hint = $("teamHint");
+  if (hint) hint.style.display = teams.length ? "none" : "block";
   if (names.length) sel.appendChild(opt("", "— اختار فريقك —"));
   names.forEach(function(n){ sel.appendChild(opt(n)); });
   sel.appendChild(opt(NEW, "➕ إضافة فريق جديد"));
@@ -175,7 +198,8 @@ $("f").addEventListener("submit", function(e){
         show("تم التسجيل بنجاح ✅ شكراً يا " + b.name + " — فريق " + b.team, true);
         $("f").reset(); photoData = ""; $("prev").style.display = "none"; $("teamBox").className = "hidden";
         teamsReady = loadTeams();
-      } else show("حصلت مشكلة (" + r.status + ") — جرّب تاني أو كلّم الأدمن", false);
+      } else if (r.status === 404) show("خدمة التسجيل لسه مش متفعّلة — كلّم الأدمن يشغّل إعداد قاعدة البيانات.", false);
+      else show("حصلت مشكلة (" + r.status + ") — جرّب تاني أو كلّم الأدمن", false);
     })
     .catch(function(){ show("مفيش اتصال بالإنترنت — جرّب تاني", false); })
     .then(function(){ go.disabled = false; go.textContent = "✅ تسجيل"; });
